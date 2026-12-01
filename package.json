@@ -8,6 +8,8 @@
     "dev": "node scripts/run.mjs dev",
     "build": "npm run build -w @magea/api && npm run build -w @magea/web",
     "start": "node scripts/run.mjs start",
-    "test": "npm test -w @magea/api"
+    "test": "npm test -w @magea/api && npm test -w @magea/web",
+    "test:integration": "node --test test/integration.test.mjs",
+    "test:qa": "npm test && npm run build && npm run test:integration"
   }
 }

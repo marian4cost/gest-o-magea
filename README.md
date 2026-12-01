@@ -39,9 +39,10 @@ Abra [127.0.0.1:3000](http://127.0.0.1:3000) e entre com as credenciais do `.env
 | `MAGEA_SECURE_COOKIE` | Em produção, mantenha o padrão seguro com HTTPS. Use `false` somente para um teste HTTP local. |
 
 ```bash
-npm test
-npm run build
+npm run test:qa
 npm start
 ```
 
 Para hospedagem, use uma instância da API com disco persistente para o SQLite e HTTPS no endereço do frontend. Conserve uma cópia de segurança consistente do banco com o mecanismo de backup do SQLite ou com a API parada. Mantenha os arquivos `.env` e do banco fora do Git.
+
+O [roteiro de QA](docs/QA.md) inclui os dados fictícios, os resultados esperados e as verificações no navegador.

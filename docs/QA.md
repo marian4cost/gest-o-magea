@@ -1,0 +1,32 @@
+# Roteiro de QA do MAGEA CRM
+
+Use Node.js 22.13 ou superior, instale as dependências com `npm ci` e execute `npm run test:qa`. O comando roda os testes da API e do frontend, gera o build de produção e verifica a integração Next.js → NestJS → SQLite em uma base temporária.
+
+## Preparação do teste no navegador
+
+Use uma instância de teste com clientes e credenciais fictícios. Configure o ambiente, escolha um caminho novo e absoluto para `MAGEA_DB_PATH` e inicie o CRM com `npm run dev`. Para executar em paralelo com outra instância, configure `PORT`, `MAGEA_API_PORT` e a porta correspondente em `API_UPSTREAM`. Abra a URL impressa pelo Next.js.
+
+| Área | Dados para o teste |
+| --- | --- |
+| Cliente | Cliente QA, `cliente@example.com`, (79) 99999-1234 |
+| Dragão QA | SKU QA-001, preço R$ 49,90, custo R$ 17,20, saldo 8, mínimo 2 |
+| Chaveiro QA | SKU QA-002, preço R$ 8,50, custo R$ 2,50, saldo 3, mínimo 2 |
+| PLA QA | Lilás, saldo 300 g, mínimo 100 g |
+| Despesa | Embalagem operacional QA, categoria Embalagem, R$ 8,15 |
+
+## Cenários e resultados esperados
+
+- [ ] **Acesso.** Na base nova, verifique os estados vazios. Tente entrar com senha incorreta e depois com a correta. O erro deve ser legível e o painel deve abrir só após o login. Recarregue para verificar a sessão. Ao sair, recarregue de novo e confirme que o login é exigido.
+- [ ] **Clientes.** Cadastre o cliente fictício, busque pelo nome e pelo telefone sem máscara e edite o nome. A ficha deve mostrar os dados novos. Após a venda, abra o histórico e confira itens, valor e status.
+- [ ] **Produtos.** Cadastre e localize os dois SKUs. Tente cadastrar um SKU repetido. Edite nome, preço, custo ou mínimo e confira que o saldo existente permanece. Filtre por reposição e verifique os itens que atingirem ou ficarem abaixo do mínimo.
+- [ ] **Filamentos e movimentações.** Cadastre o PLA. Tente retirar 301 g e confirme o erro sem baixa. Retire 220 g e confira saldo de 80 g, alerta de reposição e quantidade com sinal no histórico. Teste uma entrada e uma saída de produto, compensando as duas para manter os saldos da tabela. Verifique busca por motivo e filtro de período.
+- [ ] **Despesas.** Registre a embalagem no mês da venda. Valide a categoria e o valor na lista, busque pela descrição e confira o filtro de período. Exercite a rejeição de valor zero e a aceitação de descrição com 200 caracteres em uma base descartável.
+- [ ] **Venda com dois itens.** Registre dois dragões e um chaveiro para o cliente QA. Confira o total de R$ 108,30, o custo de R$ 36,90 e os novos saldos de 6 dragões e 2 chaveiros. Simule uma venda acima do saldo e confirme que nenhum item é baixado.
+- [ ] **Financeiro e CSV.** No mês da venda, confirme receita de R$ 108,30, custo de R$ 36,90, despesa de R$ 8,15 e resultado de R$ 63,25. Um mês sem lançamentos deve ficar zerado. Exporte o CSV e confira o nome do arquivo, os acentos e os valores. Edite o preço ou o custo do produto e confira que o histórico da venda preserva os valores originais.
+- [ ] **Cancelamento.** Abra a venda, avance até a confirmação e conclua. A venda deve aparecer como cancelada no histórico, os saldos devem voltar a 8 e 3 e o resultado do mês deve mostrar −R$ 8,15. Repetir o cancelamento pela API deve devolver o mesmo status sem nova entrada.
+- [ ] **Persistência e falhas.** Recarregue e depois reinicie o CRM no mesmo SQLite. Os registros devem permanecer. No teste de integração, verifique que o proxy devolve erro legível sem cache quando a API cai e volta a atender quando ela reinicia.
+- [ ] **Teclado e celular.** Em uma janela de 390 px, confira menu, formulário e leitura da tabela com rolagem horizontal dentro da tabela. Abra um diálogo pelo teclado, use Tab e Escape e confirme que os controles permanecem acessíveis.
+
+## Registrar um defeito
+
+Informe o commit, navegador, tamanho da janela, dados fictícios usados, passos para reproduzir e a diferença entre o resultado esperado e o observado. Se houver correção, repita o cenário e execute `npm run test:qa` antes de liberar.
