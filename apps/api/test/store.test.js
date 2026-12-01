@@ -117,3 +117,103 @@ test('persiste materiais, despesas e sessões e rejeita saída excessiva', (t) =
   reopened.revokeSession(token);
   assert.equal(reopened.sessionIsActive(token), false);
 });
+
+test('rejeita texto que o SQLite não preserva antes de alterar o cadastro', (t) => {
+  const store = new Store(':memory:');
+  t.after(() => store.close());
+  const product = sampleProduct(store, { sku: 'PLA-001' });
+  const client = store.saveClient({ name: 'João', notes: 'Contato\npor WhatsApp 🔖' });
+  const before = store.workspace();
+
+  assert.throws(() => sampleProduct(store, { sku: 'PLA-001\0duplicado' }), { status: 400 });
+  assert.throws(() => store.saveClient({ name: 'Nome\0oculto' }, client.id), { status: 400 });
+  assert.throws(() => store.saveClient({ notes: 'Texto\uD800ilegível' }, client.id), { status: 400 });
+  assert.throws(() => store.createMovement({
+    target: 'product', targetId: product.id, reason: 'Reposição\0oculta', quantity: 1,
+  }), { status: 400 });
+
+  assert.deepEqual(store.workspace(), before);
+  assert.equal(store.workspace().clients[0].notes, 'Contato\npor WhatsApp 🔖');
+});
+
+test('reverte um estorno interrompido e permite repetir a operação', (t) => {
+  const store = new Store(':memory:');
+  t.after(() => store.close());
+  const first = sampleProduct(store);
+  const second = sampleProduct(store, { sku: 'SP-002' });
+  const sale = store.createSale({
+    date: '2026-12-01',
+    items: [
+      { productId: first.id, quantity: 1 },
+      { productId: second.id, quantity: 2 },
+    ],
+  });
+  const before = store.workspace();
+  store.db.exec(`
+    CREATE TRIGGER reject_second_cancellation_movement
+    BEFORE INSERT ON movements WHEN NEW.source = 'cancellation' AND NEW.targetId = '${second.id}'
+    BEGIN
+      SELECT RAISE(ABORT, 'Falha simulada no segundo estorno');
+    END;
+  `);
+
+  assert.throws(() => store.cancelSale(sale.id), /Falha simulada no segundo estorno/u);
+  assert.deepEqual(store.workspace(), before);
+
+  store.db.exec('DROP TRIGGER reject_second_cancellation_movement');
+  assert.equal(store.cancelSale(sale.id).status, 'cancelled');
+  const after = store.workspace();
+  assert.deepEqual(after.products.map(({ stock }) => stock), [4, 4]);
+  assert.deepEqual(after.movements.filter((item) => item.source === 'cancellation')
+    .map(({ targetId, quantity }) => ({ targetId, quantity })), [
+    { targetId: second.id, quantity: 2 },
+    { targetId: first.id, quantity: 1 },
+  ]);
+  assert.equal(store.cancelSale(sale.id).status, 'cancelled');
+  assert.deepEqual(store.workspace(), after);
+});
+
+test('saldo no limite de precisão impede estorno até que haja espaço para devolver as unidades', (t) => {
+  const store = new Store(':memory:');
+  t.after(() => store.close());
+  const product = sampleProduct(store, { stock: 1 });
+  const sale = store.createSale({
+    date: '2026-12-01',
+    items: [{ productId: product.id, quantity: 1 }],
+  });
+  // Simula um estoque acumulado por movimentações até o limite de leitura do SQLite.
+  store.db.prepare('UPDATE products SET stock = ? WHERE id = ?').run(Number.MAX_SAFE_INTEGER, product.id);
+  const before = store.workspace();
+
+  assert.throws(() => store.cancelSale(sale.id), { status: 400 });
+  assert.throws(() => store.createMovement({
+    target: 'product', targetId: product.id, reason: 'Reposição', quantity: 1,
+  }), { status: 400 });
+  assert.deepEqual(store.workspace(), before);
+
+  store.createMovement({ target: 'product', targetId: product.id, reason: 'Ajuste', quantity: -1 });
+  assert.equal(store.cancelSale(sale.id).status, 'cancelled');
+  assert.equal(store.workspace().products[0].stock, Number.MAX_SAFE_INTEGER);
+});
+
+test('rejeita total financeiro impreciso sem baixar o estoque de nenhum item', (t) => {
+  const store = new Store(':memory:');
+  t.after(() => store.close());
+  const items = Array.from({ length: 91 }, (_, index) => {
+    const product = sampleProduct(store, {
+      sku: 'LIMITE-' + index, stock: 100_000, costCents: 0, priceCents: 1_000_000_000,
+    });
+    return { productId: product.id, quantity: 100_000 };
+  });
+  const before = store.workspace();
+
+  assert.throws(
+    () => store.createSale({ date: '2026-12-01', items }),
+    { status: 400, message: 'O valor total da venda excede o limite permitido.' },
+  );
+  assert.deepEqual(store.workspace(), before);
+
+  const valid = store.createSale({ date: '2026-12-01', items: items.slice(0, -1) });
+  assert.equal(valid.totalCents, 9_000_000_000_000_000);
+  assert.equal(store.workspace().products.filter(({ stock }) => stock === 0).length, 90);
+});

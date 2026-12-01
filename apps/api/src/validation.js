@@ -14,10 +14,13 @@ function object(value) {
 
 function string(value, label, { required = true, max = 160 } = {}) {
   if (!required && value == null) return '';
-  if (typeof value !== 'string' || value.trim().length > max || (required && !value.trim())) {
+  const normalized = typeof value === 'string' ? value.trim() : null;
+  // SQLite's JavaScript reader truncates text at NUL and UTF-8 replaces lone surrogates.
+  if (normalized === null || normalized.includes('\0') || !normalized.isWellFormed() ||
+      normalized.length > max || (required && !normalized)) {
     throw new DomainError(`Confira o campo ${label}.`);
   }
-  return value.trim();
+  return normalized;
 }
 
 function integer(value, label, { min = 0, max = 1_000_000_000 } = {}) {
