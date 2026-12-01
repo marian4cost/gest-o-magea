@@ -1,0 +1,13 @@
+{
+  "name": "gestao-magea",
+  "version": "1.0.0",
+  "private": true,
+  "engines": { "node": ">=22.13.0" },
+  "workspaces": ["apps/api", "apps/web"],
+  "scripts": {
+    "dev": "node scripts/run.mjs dev",
+    "build": "npm run build -w @magea/api && npm run build -w @magea/web",
+    "start": "node scripts/run.mjs start",
+    "test": "npm test -w @magea/api"
+  }
+}

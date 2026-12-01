@@ -1,0 +1,21 @@
+{
+  "name": "@magea/api",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "node --watch src/main.js",
+    "build": "node --check src/main.js && node --check src/controllers.js && node --check src/auth.js && node --check src/store.js && node --check src/validation.js",
+    "start": "node src/main.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.1.0",
+    "@nestjs/core": "^11.1.0",
+    "@nestjs/platform-express": "^11.1.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  }
+}
