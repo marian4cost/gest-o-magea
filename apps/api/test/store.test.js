@@ -63,6 +63,31 @@ test('uma venda com item indisponível preserva os saldos e o histórico', (t) =
   assert.equal(movements.length, 2);
 });
 
+test('reverte a venda inteira se o banco recusar a segunda movimentação', (t) => {
+  const store = new Store(':memory:');
+  t.after(() => store.close());
+  const first = sampleProduct(store);
+  const second = sampleProduct(store, { sku: 'SP-002' });
+  store.db.exec(`
+    CREATE TRIGGER reject_second_sale_movement
+    BEFORE INSERT ON movements WHEN NEW.source = 'sale' AND NEW.targetId = '${second.id}'
+    BEGIN
+      SELECT RAISE(ABORT, 'Falha simulada na segunda movimentação');
+    END;
+  `);
+  const before = store.workspace();
+
+  assert.throws(() => store.createSale({
+    date: '2026-12-01',
+    items: [
+      { productId: first.id, quantity: 1 },
+      { productId: second.id, quantity: 1 },
+    ],
+  }), /Falha simulada na segunda movimentação/u);
+  assert.deepEqual(store.workspace(), before);
+  assert.equal(store.db.prepare('SELECT COUNT(*) AS count FROM saleItems').get().count, 0);
+});
+
 test('persiste materiais, despesas e sessões e rejeita saída excessiva', (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'magea-store-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
@@ -79,6 +104,7 @@ test('persiste materiais, despesas e sessões e rejeita saída excessiva', (t) =
   store.createExpense({
     date: '2026-12-01', description: 'Energia', category: 'Produção', amountCents: 15000,
   });
+  const expiredToken = store.issueSession(0);
   const token = store.issueSession(60_000);
   store.close();
 
@@ -86,6 +112,7 @@ test('persiste materiais, despesas e sessões e rejeita saída excessiva', (t) =
   t.after(() => reopened.close());
   assert.equal(reopened.workspace().materials[0].stockGrams, 750);
   assert.equal(reopened.workspace().expenses[0].amountCents, 15000);
+  assert.equal(reopened.sessionIsActive(expiredToken), false);
   assert.equal(reopened.sessionIsActive(token), true);
   reopened.revokeSession(token);
   assert.equal(reopened.sessionIsActive(token), false);

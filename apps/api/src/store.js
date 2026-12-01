@@ -222,7 +222,7 @@ class Store {
     const body = object(input);
     const expense = {
       id: randomUUID(),
-      description: string(body.description, 'descrição'),
+      description: string(body.description, 'descrição', { max: 200 }),
       category: string(body.category, 'categoria', { max: 64 }),
       amountCents: integer(body.amountCents, 'Valor da despesa', { min: 1 }),
       date: date(body.date),
@@ -240,7 +240,7 @@ class Store {
     }
     const quantity = integer(body.quantity, 'Quantidade', { min: -1_000_000_000 });
     if (quantity === 0) throw new DomainError('Informe uma quantidade diferente de zero.');
-    const reason = string(body.reason, 'motivo', { max: 240 });
+    const reason = string(body.reason, 'motivo', { max: 250 });
     return this.transaction(() => {
       const isProduct = target === 'product';
       const record = isProduct ? this.product(body.targetId) : this.material(body.targetId);
