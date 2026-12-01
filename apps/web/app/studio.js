@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, byDate, today } from './data';
 import { Dashboard, Directory } from './views';
 import { Editor } from './editor';
@@ -70,17 +70,29 @@ export default function Studio() {
   const [editor, setEditor] = useState(null);
   const [notice, setNotice] = useState('');
   const [month, setMonth] = useState('');
+  const workspaceRequest = useRef(0);
+
+  function resetSession() {
+    workspaceRequest.current += 1;
+    setData(null);
+    setEditor(null);
+    setNotice('');
+    setLoadError('');
+    setSection('dashboard');
+    setStatus('login');
+  }
 
   async function load() {
+    const request = ++workspaceRequest.current;
     try {
       const workspace = await api('/workspace');
+      if (request !== workspaceRequest.current) return;
       setData(workspace);
       setStatus('ready');
     } catch (error) {
+      if (request !== workspaceRequest.current) return;
       if (error.status === 401) {
-        setData(null);
-        setEditor(null);
-        setStatus('login');
+        resetSession();
         return;
       }
       setLoadError(error.message);
@@ -101,9 +113,7 @@ export default function Studio() {
   async function logout() {
     try {
       await api('/auth/logout', { method: 'POST' });
-      setData(null);
-      setSection('dashboard');
-      setStatus('login');
+      resetSession();
     } catch (error) {
       setNotice(error.message);
     }
@@ -114,9 +124,7 @@ export default function Studio() {
       await api(path, { method, payload });
     } catch (error) {
       if (error.status === 401) {
-        setData(null);
-        setEditor(null);
-        setStatus('login');
+        resetSession();
         return;
       }
       throw error;

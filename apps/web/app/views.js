@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { byDate, dateLabel, financialCsv, lastMonths, money, monthLabel, number, shortMonth, summarize, today } from './data';
+import { dateLabel, directoryRows, financialCsv, lastMonths, money, monthLabel, number, shortMonth, summarize, today } from './data';
 
 function downloadReport(month, sales, expenses) {
   const file = new Blob([financialCsv(sales, expenses)], { type: 'text/csv;charset=utf-8' });
@@ -161,25 +161,12 @@ const labels = {
   clients: ['Cadastro de clientes', 'Nome, telefone ou e-mail', 'Nenhum cliente cadastrado.'],
 };
 
-function comparison(value) {
-  return value.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/\p{Diacritic}/gu, '');
-}
-
 export function Directory({ section, data, open }) {
   const [query, setQuery] = useState('');
   const [month, setMonth] = useState('');
   const [lowOnly, setLowOnly] = useState(false);
   const entries = data[section];
-  const rows = entries.filter((item) => {
-    if (month && !item.date?.startsWith(month)) return false;
-    if (lowOnly && (item.stock ?? item.stockGrams) > (item.minStock ?? item.minStockGrams)) return false;
-    const values = section === 'sales' ? [clientName(item, data.clients), ...item.items.map((line) => line.productName)]
-      : [item.name, item.email, item.phone, item.sku, item.color, item.description, item.category, item.targetName, item.reason];
-    const needle = query.trim();
-    const phoneMatch = section === 'clients' && /\d/.test(needle) && /^[\d\s()+.-]+$/.test(needle) &&
-      item.phone?.replace(/\D/g, '').includes(needle.replace(/\D/g, ''));
-    return phoneMatch || values.some((value) => comparison(value || '').includes(comparison(needle)));
-  }).sort((left, right) => left.date ? byDate(left, right) : left.name.localeCompare(right.name, 'pt-BR'));
+  const rows = directoryRows(section, data, { query, month, lowOnly });
   const [title, placeholder, defaultEmpty] = labels[section];
   const hasDate = ['sales', 'expenses', 'movements'].includes(section);
   const months = [...new Set(entries.map((item) => item.date?.slice(0, 7)).filter(Boolean))].sort().reverse();

@@ -31,7 +31,9 @@ export function lastMonths(anchor, count) {
 }
 
 export function cents(value) {
-  const normalized = value.trim().replace(',', '.');
+  const input = value.trim();
+  const ungrouped = /^\d{1,3}(?:\.\d{3})+,\d{1,2}$/.test(input) ? input.replace(/\./g, '') : input;
+  const normalized = ungrouped.replace(',', '.');
   if (!/^\d+(\.\d{1,2})?$/.test(normalized)) throw new Error('Informe um valor em reais com até duas casas decimais.');
   const [whole, decimal = ''] = normalized.split('.');
   const result = Number(whole) * 100 + Number(decimal.padEnd(2, '0'));
@@ -61,6 +63,37 @@ export function financialCsv(sales, expenses) {
     ]),
   ];
   return '\uFEFF' + rows.map((row) => row.map(csvCell).join(';')).join('\r\n');
+}
+
+function comparison(value) {
+  return value.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/\p{Diacritic}/gu, '');
+}
+
+function phoneMatches(value, query) {
+  const digits = value?.replace(/\D/g, '') ?? '';
+  const requested = query.replace(/\D/g, '');
+  const matches = query.startsWith('+') ? digits.startsWith(requested) : digits.includes(requested);
+  return matches || (/^55\d{10,11}$/.test(requested) && digits === requested.slice(2));
+}
+
+export function directoryRows(section, data, { query = '', month = '', lowOnly = false } = {}) {
+  const needle = comparison(query.trim());
+  const phoneQuery = section === 'clients' && /\d/.test(needle) && /^[\d\s()+.-]+$/.test(needle);
+  const clientsById = section === 'sales' && needle
+    ? new Map(data.clients.map(({ id, name }) => [id, name]))
+    : null;
+
+  return data[section].filter((item) => {
+    if (month && !item.date?.startsWith(month)) return false;
+    if (lowOnly && (item.stock ?? item.stockGrams) > (item.minStock ?? item.minStockGrams)) return false;
+    if (!needle || (phoneQuery && phoneMatches(item.phone, needle))) return true;
+
+    const currentClient = clientsById?.get(item.clientId);
+    const values = section === 'sales'
+      ? [item.clientName || currentClient || 'Venda avulsa', currentClient, ...item.items.map((line) => line.productName)]
+      : [item.name, item.email, item.phone, item.sku, item.color, item.description, item.category, item.targetName, item.reason];
+    return values.some((value) => value && comparison(value).includes(needle));
+  }).sort((left, right) => left.date ? byDate(left, right) : left.name.localeCompare(right.name, 'pt-BR'));
 }
 
 export async function api(path, options = {}) {
