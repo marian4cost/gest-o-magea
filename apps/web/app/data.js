@@ -3,19 +3,30 @@ const numberFormat = new Intl.NumberFormat('pt-BR');
 const dateFormat = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC' });
 const monthFormat = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const shortMonthFormat = new Intl.DateTimeFormat('pt-BR', { month: 'short', timeZone: 'UTC' });
+const localDateFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
 
-export const money = (cents) => moneyFormat.format((cents || 0) / 100);
+export function decimalAmount(cents, separator = ',') {
+  const digits = String(Math.abs(cents)).padStart(3, '0');
+  return (cents < 0 ? '-' : '') + digits.slice(0, -2) + separator + digits.slice(-2);
+}
+
+export const money = (cents) => moneyFormat.format(decimalAmount(cents || 0, '.'));
 export const number = (value) => numberFormat.format(value);
 export const dateLabel = (value) => dateFormat.format(new Date(value.slice(0, 10) + 'T12:00:00Z'));
 export const monthLabel = (value) => monthFormat.format(new Date(value + '-01T12:00:00Z'));
 export const shortMonth = (value) => shortMonthFormat.format(new Date(value + '-01T12:00:00Z')).replace('.', '');
-export const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+export const today = (date = new Date()) => localDateFormat.format(date);
 export const byDate = (left, right) => right.date.localeCompare(left.date);
 
 export function lastMonths(anchor, count) {
   const [year, month] = anchor.split('-').map(Number);
-  return Array.from({ length: count }, (_, index) => {
-    return new Date(Date.UTC(year, month - count + index, 1)).toISOString().slice(0, 7);
+  const last = year * 12 + month - 1;
+  const first = Math.max(0, last - count + 1);
+  return Array.from({ length: last - first + 1 }, (_, index) => {
+    const offset = first + index;
+    const yearPart = String(Math.floor(offset / 12)).padStart(4, '0');
+    const monthPart = String(offset % 12 + 1).padStart(2, '0');
+    return yearPart + '-' + monthPart;
   });
 }
 
@@ -34,6 +45,22 @@ export function summarize(sales, expenses) {
   const costs = completed.reduce((sum, sale) => sum + sale.costCents, 0);
   const spending = expenses.reduce((sum, expense) => sum + expense.amountCents, 0);
   return { revenue, costs, spending, profit: revenue - costs - spending, count: completed.length };
+}
+
+export function financialCsv(sales, expenses) {
+  const csvCell = (value) => '"' + String(value).replace(/"/g, '""') + '"';
+  const text = (value) => /^\s*[=+\-@\t\r\n]/.test(value) ? "'" + value : value;
+  const rows = [
+    ['Data', 'Tipo', 'Descrição', 'Receita (R$)', 'Custo dos produtos (R$)', 'Despesa (R$)', 'Resultado (R$)'],
+    ...sales.filter((sale) => sale.status === 'completed').map((sale) => [
+      sale.date, 'Venda', text(sale.items.map((item) => item.productName).join(', ')),
+      decimalAmount(sale.totalCents), decimalAmount(sale.costCents), '', decimalAmount(sale.totalCents - sale.costCents),
+    ]),
+    ...expenses.map((expense) => [
+      expense.date, 'Despesa', text(expense.description), '', '', decimalAmount(expense.amountCents), decimalAmount(-expense.amountCents),
+    ]),
+  ];
+  return '\uFEFF' + rows.map((row) => row.map(csvCell).join(';')).join('\r\n');
 }
 
 export async function api(path, options = {}) {

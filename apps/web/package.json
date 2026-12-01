@@ -2,10 +2,12 @@
   "name": "@magea/web",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "next dev --hostname localhost",
     "build": "next build",
-    "start": "next start --hostname localhost"
+    "start": "next start --hostname localhost",
+    "test": "node --test"
   },
   "dependencies": {
     "next": "16.4.6",

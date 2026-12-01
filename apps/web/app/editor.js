@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { byDate, cents, dateLabel, money, number, today } from './data';
+import { byDate, cents, dateLabel, decimalAmount, money, number, today } from './data';
+
+const maxSaleItems = 100;
+const maxSaleQuantity = 100_000;
 
 const titles = {
   products: ['Novo produto', 'Editar produto'],
@@ -28,7 +31,7 @@ function Notes({ value, label = 'Observações' }) {
   return <label>{label}<textarea name="notes" rows="3" defaultValue={value} maxLength={1000} /></label>;
 }
 function Amount({ name, label, value }) {
-  return <Input name={name} label={label + ' (R$)'} value={value === undefined ? undefined : (value / 100).toFixed(2).replace('.', ',')} inputMode="decimal" placeholder="0,00" required />;
+  return <Input name={name} label={label + ' (R$)'} value={value === undefined ? undefined : decimalAmount(value)} inputMode="decimal" placeholder="0,00" required />;
 }
 function Units({ label, name, value, positive = false }) {
   return <Input label={label} name={name} value={value} type="number" step={1} min={positive ? 1 : 0} required />;
@@ -56,8 +59,13 @@ function MoveFields({ data }) {
 }
 
 function SaleFields({ data, items, setItems }) {
+  const nextItemKey = useRef(0);
   const change = (key, fields) => setItems((current) => current.map((item) => item.key === key ? { ...item, ...fields } : item));
   const available = data.products.filter((product) => product.stock > 0);
+  function addItem() {
+    const key = ++nextItemKey.current;
+    setItems((current) => [...current, { key, productId: '', price: '', quantity: '1' }]);
+  }
   let total = 0;
   try {
     total = items.reduce((sum, item) => sum + (item.price ? cents(item.price) : 0) * Number(item.quantity || 0), 0);
@@ -79,17 +87,17 @@ function SaleFields({ data, items, setItems }) {
             <div key={item.key} className="sale-line">
               <label className="line-product">Produto {index + 1}<select value={item.productId} onChange={(event) => {
                 const selected = available.find((entry) => entry.id === event.target.value);
-                change(item.key, { productId: event.target.value, price: selected ? (selected.priceCents / 100).toFixed(2).replace('.', ',') : '', quantity: '1' });
+                change(item.key, { productId: event.target.value, price: selected ? decimalAmount(selected.priceCents) : '', quantity: '1' });
               }} required><option value="">Selecione</option>
                 {available.filter((entry) => item.productId === entry.id || !items.some((line) => line.productId === entry.id)).map((entry) => <option key={entry.id} value={entry.id}>{entry.name} ({number(entry.stock)} un.)</option>)}
               </select></label>
-              <label>Quantidade<input type="number" min="1" max={product?.stock} value={item.quantity} onChange={(event) => change(item.key, { quantity: event.target.value })} required /></label>
+              <label>Quantidade<input type="number" min="1" max={Math.min(product?.stock ?? maxSaleQuantity, maxSaleQuantity)} value={item.quantity} onChange={(event) => change(item.key, { quantity: event.target.value })} required /></label>
               <label>Preço (R$)<input inputMode="decimal" value={item.price} onChange={(event) => change(item.key, { price: event.target.value })} required /></label>
               {items.length > 1 && <button className="icon-button" type="button" aria-label={'Remover item ' + (index + 1)} onClick={() => setItems((current) => current.filter((line) => line.key !== item.key))}>×</button>}
             </div>
           );
         })}
-        <button type="button" className="text-button" disabled={items.length >= available.length} onClick={() => setItems((current) => [...current, { key: crypto.randomUUID(), productId: '', price: '', quantity: '1' }])}>Adicionar item</button>
+        <button type="button" className="text-button" disabled={items.length >= Math.min(available.length, maxSaleItems)} onClick={addItem}>Adicionar item</button>
       </fieldset>
       <Notes />
       <div className="sale-total"><span>Total da venda</span><strong>{money(total)}</strong></div>

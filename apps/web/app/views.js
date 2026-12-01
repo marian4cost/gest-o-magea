@@ -1,21 +1,8 @@
 import { useState } from 'react';
-import { byDate, dateLabel, lastMonths, money, monthLabel, number, shortMonth, summarize, today } from './data';
+import { byDate, dateLabel, financialCsv, lastMonths, money, monthLabel, number, shortMonth, summarize, today } from './data';
 
 function downloadReport(month, sales, expenses) {
-  const amount = (cents) => (cents / 100).toFixed(2).replace('.', ',');
-  const csvCell = (value) => '"' + String(value).replace(/"/g, '""') + '"';
-  const text = (value) => /^[\s]*[=+\-@\t\r\n]/.test(value) ? "'" + value : value;
-  const rows = [
-    ['Data', 'Tipo', 'Descrição', 'Receita (R$)', 'Custo dos produtos (R$)', 'Despesa (R$)', 'Resultado (R$)'],
-    ...sales.filter((sale) => sale.status === 'completed').map((sale) => [
-      sale.date, 'Venda', text(sale.items.map((item) => item.productName).join(', ')),
-      amount(sale.totalCents), amount(sale.costCents), '', amount(sale.totalCents - sale.costCents),
-    ]),
-    ...expenses.map((expense) => [
-      expense.date, 'Despesa', text(expense.description), '', '', amount(expense.amountCents), amount(-expense.amountCents),
-    ]),
-  ];
-  const file = new Blob(['\uFEFF', rows.map((row) => row.map(csvCell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const file = new Blob([financialCsv(sales, expenses)], { type: 'text/csv;charset=utf-8' });
   const href = URL.createObjectURL(file);
   const link = document.createElement('a');
   link.href = href;
