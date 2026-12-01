@@ -54,3 +54,20 @@ test('aceita valor com separadores de milhar e decimal ao colar no formulário',
   assert.throws(() => cents('12.34,56'), /valor/i);
   assert.throws(() => cents('1.234'), /valor/i);
 });
+
+test('busca estoque pela cor ou SKU da movimentação e identifica dados antigos do catálogo', () => {
+  const movements = [
+    { id: 'preto', targetId: 'some-pla', targetName: 'PLA Fosco', targetVariant: 'Preto', date: '2026-12-01' },
+    { id: 'branco', targetId: 'other-pla', targetName: 'PLA Fosco', targetVariant: 'Branco', date: '2026-12-01' },
+    { id: 'legacy', targetId: 'min', targetName: 'Árvore', targetVariant: null, date: '2026-12-01' },
+    { id: 'no-color', targetId: 'some-pla', targetName: 'PLA Fosco', targetVariant: '', date: '2026-12-01' },
+    { id: 'sku', targetId: 'min', targetName: 'Árvore', targetVariant: 'NATAL-ORIGINAL', date: '2026-12-01' },
+  ];
+  const catalog = { ...data, movements, materials: [...materials, { id: 'some-pla', color: 'Azul' }] };
+  const search = (query) => directoryRows('movements', catalog, { query });
+  assert.deepEqual(search('preto').map(({ id }) => id), ['preto']);
+  assert.deepEqual(search('branco').map(({ id }) => id), ['branco']);
+  assert.deepEqual(search('azul'), []);
+  assert.equal(search('natal-original')[0].usesCurrentVariant, false);
+  assert.equal(search('natal-1')[0].usesCurrentVariant, true);
+});

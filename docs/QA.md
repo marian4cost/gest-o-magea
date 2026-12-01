@@ -42,6 +42,15 @@ Use uma instância de teste com clientes e credenciais fictícios. Configure o a
 | Contrato do proxy | Execute os testes de integração com HEAD, JSON inválido, JSON UTF-16 e corpos no limite de 100 KiB e acima dele. | HEAD respeita a autenticação e volta sem corpo. JSON válido mantém a codificação. Um corpo acima do limite recebe 413. |
 | Reenvio após falha | Execute a integração que envia uma despesa com a API indisponível e repete o envio após a recuperação. | O primeiro envio recebe erro de disponibilidade. Após a recuperação, existe um único lançamento. |
 
+## Simulação de um dia de vendas
+
+Use uma base vazia. Cadastre o Porta-canetas Dragão (SKU `MGE-DRAGAO`, preço R$ 54,90, custo R$ 18,30, saldo 3, mínimo 2) e o Kit Chaveiros (SKU `MGE-KIT`, preço R$ 32,50, custo R$ 10,25, saldo 5, mínimo 2). Cadastre dois filamentos chamados PLA Fosco, um preto com 650 g e um branco com 450 g, ambos com mínimo de 300 g.
+
+1. Lance o consumo de 400 g de PLA preto. Registre dois porta-canetas e um kit para um cliente fictício. Registre uma venda avulsa de dois kits a R$ 29,00 cada.
+2. Abra a venda da última unidade do porta-canetas em duas abas. Conclua em uma aba e tente registrar na outra. A segunda tentativa deve ser recusada, o formulário deve mostrar saldo zero e as observações digitadas devem permanecer. Cancele a venda da última unidade para conferir o estorno.
+3. Registre R$ 12,80 de embalagens e R$ 18,40 de frete. Dê entrada em 1.000 g de PLA preto e em quatro porta-canetas finalizados. Busque as movimentações por `Preto` e por `MGE-DRAGAO`. A cor e o SKU registrados em novos movimentos devem permanecer mesmo após editar o cadastro. Em movimentos antigos sem essa informação, a interface identifica a variante como informação do cadastro atual.
+4. Confira os saldos finais de 5 porta-canetas, 2 kits, 1.250 g de PLA preto e 450 g de PLA branco. A reposição deve alertar apenas para o kit. Na base isolada, o total do mês representa o expediente simulado. Confira R$ 200,30 de receita, R$ 67,35 de custo, R$ 31,20 de despesas e R$ 101,75 de resultado. O CSV deve conter duas vendas concluídas e duas despesas.
+
 ## Registrar um defeito
 
 Informe o commit, navegador, tamanho da janela, dados fictícios usados, passos para reproduzir e a diferença entre o resultado esperado e o observado. Se houver correção, repita o cenário e execute `npm run test:qa` antes de liberar.

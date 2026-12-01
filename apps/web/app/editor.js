@@ -82,14 +82,15 @@ function SaleFields({ data, items, setItems }) {
         <legend>Itens da venda</legend>
         {available.length === 0 && <p className="inline-info">Cadastre um produto com saldo para registrar uma venda.</p>}
         {items.map((item, index) => {
-          const product = available.find((entry) => entry.id === item.productId);
+          const product = data.products.find((entry) => entry.id === item.productId);
+          const choices = product?.stock === 0 ? [...available, product] : available;
           return (
             <div key={item.key} className="sale-line">
               <label className="line-product">Produto {index + 1}<select value={item.productId} onChange={(event) => {
                 const selected = available.find((entry) => entry.id === event.target.value);
                 change(item.key, { productId: event.target.value, price: selected ? decimalAmount(selected.priceCents) : '', quantity: '1' });
               }} required><option value="">Selecione</option>
-                {available.filter((entry) => item.productId === entry.id || !items.some((line) => line.productId === entry.id)).map((entry) => <option key={entry.id} value={entry.id}>{entry.name} ({number(entry.stock)} un.)</option>)}
+                {choices.filter((entry) => item.productId === entry.id || !items.some((line) => line.productId === entry.id)).map((entry) => <option key={entry.id} value={entry.id} disabled={entry.stock === 0}>{entry.name} ({number(entry.stock)} un.)</option>)}
               </select></label>
               <label>Quantidade<input type="number" min="1" max={Math.min(product?.stock ?? maxSaleQuantity, maxSaleQuantity)} value={item.quantity} onChange={(event) => change(item.key, { quantity: event.target.value })} required /></label>
               <label>Preço (R$)<input inputMode="decimal" value={item.price} onChange={(event) => change(item.key, { price: event.target.value })} required /></label>

@@ -1,8 +1,9 @@
-const { mkdtempSync, rmSync } = require('node:fs');
+const { mkdtempSync, readFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const { DatabaseSync } = require('node:sqlite');
 const { Store } = require('../src/store');
 
 function sampleProduct(store, overrides = {}) {
@@ -32,7 +33,7 @@ test('registra a venda, preserva custos e preços e só devolve o estoque uma ve
   assert.equal(sale.costCents, 1450);
   assert.equal(store.workspace().products[0].stock, 2);
 
-  store.saveProduct({ name: 'Suporte ampliado', priceCents: 1650, costCents: 900 }, product.id);
+  store.saveProduct({ name: 'Suporte ampliado', sku: 'SP-NOVO', priceCents: 1650, costCents: 900 }, product.id);
   store.saveClient({ name: 'Maria Souza' }, client.id);
   const savedSale = store.workspace().sales[0];
   assert.deepEqual(savedSale, sale);
@@ -43,6 +44,9 @@ test('registra a venda, preserva custos e preços e só devolve o estoque uma ve
   assert.equal(products[0].stock, 4);
   assert.equal(movements.filter(({ source }) => source === 'cancellation').length, 1);
   assert.equal(movements.reduce((total, { quantity }) => total + quantity, 0), 4);
+  assert.ok(movements.every((movement) => movement.targetVariant === product.sku));
+  const restock = store.createMovement({ target: 'product', targetId: product.id, quantity: 1, reason: 'Reposição' });
+  assert.equal(restock.targetVariant, 'SP-NOVO');
 });
 
 test('uma venda com item indisponível preserva os saldos e o histórico', (t) => {
@@ -116,6 +120,40 @@ test('persiste materiais, despesas e sessões e rejeita saída excessiva', (t) =
   assert.equal(reopened.sessionIsActive(token), true);
   reopened.revokeSession(token);
   assert.equal(reopened.sessionIsActive(token), false);
+});
+
+test('migra as movimentações antigas e preserva a cor que existia no lançamento', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'magea-movements-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const path = join(directory, 'database.sqlite');
+  const legacy = new DatabaseSync(path);
+  const schema = readFileSync(join(__dirname, '../src/schema.sql'), 'utf8');
+  legacy.exec(schema.replace('  targetVariant TEXT,\n', ''));
+  legacy.exec(`
+    INSERT INTO movements VALUES ('legacy', 'material', 'legacy-material', 'PLA Fosco', 500,
+      'Estoque inicial', '2026-10-01', 'initial', NULL);
+  `);
+  legacy.close();
+
+  const store = new Store(path);
+  t.after(() => store.close());
+  const black = store.saveMaterial({ name: 'PLA Fosco', color: 'Preto', stockGrams: 300, minStockGrams: 100 });
+  const white = store.saveMaterial({ name: 'PLA Fosco', color: 'Branco', stockGrams: 400, minStockGrams: 100 });
+  const uncolored = store.saveMaterial({ name: 'PLA natural', stockGrams: 250, minStockGrams: 100 });
+  const restock = store.createMovement({ target: 'material', targetId: white.id, quantity: 1000, reason: 'Reposição' });
+  assert.equal(restock.targetVariant, 'Branco');
+  store.saveMaterial({ color: 'Marfim' }, white.id);
+  const consumption = store.createMovement({ target: 'material', targetId: white.id, quantity: -200, reason: 'Produção' });
+  assert.equal(consumption.targetVariant, 'Marfim');
+
+  const reopened = new Store(path);
+  t.after(() => reopened.close());
+  const movements = reopened.workspace().movements;
+  assert.equal(movements.find((movement) => movement.id === 'legacy').targetVariant, null);
+  assert.equal(movements.find((movement) => movement.targetId === black.id).targetVariant, 'Preto');
+  assert.equal(movements.find((movement) => movement.targetId === uncolored.id).targetVariant, '');
+  assert.equal(movements.find((movement) => movement.id === restock.id).targetVariant, 'Branco');
+  assert.equal(movements.find((movement) => movement.id === consumption.id).targetVariant, 'Marfim');
 });
 
 test('rejeita texto que o SQLite não preserva antes de alterar o cadastro', (t) => {

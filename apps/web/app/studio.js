@@ -82,7 +82,7 @@ export default function Studio() {
     setStatus('login');
   }
 
-  async function load() {
+  async function load({ preserveEditor = false } = {}) {
     const request = ++workspaceRequest.current;
     try {
       const workspace = await api('/workspace');
@@ -95,8 +95,10 @@ export default function Studio() {
         resetSession();
         return;
       }
-      setLoadError(error.message);
-      setStatus('error');
+      if (!preserveEditor) {
+        setLoadError(error.message);
+        setStatus('error');
+      }
     }
   }
 
@@ -126,6 +128,9 @@ export default function Studio() {
       if (error.status === 401) {
         resetSession();
         return;
+      }
+      if (error.status === 409 && (path === '/sales' || path === '/movements')) {
+        await load({ preserveEditor: true });
       }
       throw error;
     }

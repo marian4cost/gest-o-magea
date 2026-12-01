@@ -13,7 +13,14 @@ class Store {
     if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     this.db = new DatabaseSync(path);
     this.db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-    this.db.exec(readFileSync(join(__dirname, 'schema.sql'), 'utf8'));
+    const schema = readFileSync(join(__dirname, 'schema.sql'), 'utf8');
+    this.transaction(() => {
+      this.db.exec(schema);
+      const columns = this.db.prepare('PRAGMA table_info(movements)').all();
+      if (!columns.some(({ name }) => name === 'targetVariant')) {
+        this.db.exec('ALTER TABLE movements ADD COLUMN targetVariant TEXT');
+      }
+    });
   }
 
   close() {
@@ -73,7 +80,10 @@ class Store {
       } else {
         this.db.prepare('INSERT INTO products VALUES (?, ?, ?, ?, ?, ?, ?)')
           .run(recordId, name, sku, priceCents, costCents, stock, minStock);
-        if (stock > 0) this.recordMovement('product', recordId, name, stock, 'Estoque inicial', today(), 'initial');
+        if (stock > 0) this.recordMovement({
+          target: 'product', targetId: recordId, targetName: name, targetVariant: sku,
+          quantity: stock, reason: 'Estoque inicial', date: today(), source: 'initial',
+        });
       }
       return { id: recordId, name, sku, priceCents, costCents, stock, minStock };
     });
@@ -95,7 +105,10 @@ class Store {
         this.db.prepare('INSERT INTO materials VALUES (?, ?, ?, ?, ?)')
           .run(recordId, name, color, stockGrams, minStockGrams);
         if (stockGrams > 0) {
-          this.recordMovement('material', recordId, name, stockGrams, 'Estoque inicial', today(), 'initial');
+          this.recordMovement({
+            target: 'material', targetId: recordId, targetName: name, targetVariant: color,
+            quantity: stockGrams, reason: 'Estoque inicial', date: today(), source: 'initial',
+          });
         }
       }
       return { id: recordId, name, color, stockGrams, minStockGrams };
@@ -149,14 +162,14 @@ class Store {
     return this.transaction(() => {
       const client = body.clientId == null || body.clientId === '' ? null : this.client(body.clientId);
       const saleId = randomUUID();
-      const seenProducts = new Set();
+      const soldSkus = new Map();
       const items = body.items.map((inputItem) => {
         const entry = object(inputItem);
         const product = this.product(entry.productId);
-        if (seenProducts.has(product.id)) {
+        if (soldSkus.has(product.id)) {
           throw new DomainError(`Agrupe as unidades de ${product.name} em um único item.`);
         }
-        seenProducts.add(product.id);
+        soldSkus.set(product.id, product.sku);
         const quantity = integer(entry.quantity, 'Quantidade', { min: 1, max: 100_000 });
         if (quantity > product.stock) throw new DomainError(`Estoque insuficiente para ${product.name}.`, 409);
         return {
@@ -188,7 +201,10 @@ class Store {
         this.db.prepare('INSERT INTO saleItems VALUES (?, ?, ?, ?, ?, ?)')
           .run(sale.id, item.productId, item.productName, item.quantity, item.unitPriceCents, item.unitCostCents);
         this.db.prepare('UPDATE products SET stock = stock - ? WHERE id = ?').run(item.quantity, item.productId);
-        this.recordMovement('product', item.productId, item.productName, -item.quantity, 'Venda', saleDate, 'sale', sale.id);
+        this.recordMovement({
+          target: 'product', targetId: item.productId, targetName: item.productName, targetVariant: soldSkus.get(item.productId),
+          quantity: -item.quantity, reason: 'Venda', date: saleDate, source: 'sale', sourceId: sale.id,
+        });
       }
       return { ...sale, items };
     });
@@ -204,14 +220,20 @@ class Store {
       ).all(recordId);
       if (sale.status === 'cancelled') return { ...sale, items };
       const movementDate = today();
+      const soldVariants = this.db.prepare(
+        "SELECT targetId, targetVariant FROM movements WHERE sourceId = ? AND source = 'sale'",
+      ).all(recordId);
+      const soldSkus = new Map(soldVariants.map(({ targetId, targetVariant }) => [targetId, targetVariant]));
       for (const item of items) {
-        const { stock } = this.product(item.productId);
+        const { stock, sku } = this.product(item.productId);
         const restored = integer(stock + item.quantity, 'Saldo de estoque', { max: Number.MAX_SAFE_INTEGER });
         this.db.prepare('UPDATE products SET stock = ? WHERE id = ?').run(restored, item.productId);
-        this.recordMovement(
-          'product', item.productId, item.productName, item.quantity, 'Cancelamento de venda',
-          movementDate, 'cancellation', recordId,
-        );
+        this.recordMovement({
+          target: 'product', targetId: item.productId, targetName: item.productName,
+          targetVariant: soldSkus.get(item.productId) ?? sku,
+          quantity: item.quantity, reason: 'Cancelamento de venda',
+          date: movementDate, source: 'cancellation', sourceId: recordId,
+        });
       }
       this.db.prepare("UPDATE sales SET status = 'cancelled' WHERE id = ?").run(recordId);
       return { ...sale, status: 'cancelled', items };
@@ -250,15 +272,20 @@ class Store {
       const sql = isProduct ? 'UPDATE products SET stock = ? WHERE id = ?' :
         'UPDATE materials SET stockGrams = ? WHERE id = ?';
       this.db.prepare(sql).run(nextQuantity, record.id);
-      return this.recordMovement(target, record.id, record.name, quantity, reason, today(), 'manual');
+      return this.recordMovement({
+        target, targetId: record.id, targetName: record.name, targetVariant: isProduct ? record.sku : record.color,
+        quantity, reason, date: today(), source: 'manual',
+      });
     });
   }
 
-  recordMovement(target, targetId, targetName, quantity, reason, movementDate, source, sourceId = null) {
-    const movementId = randomUUID();
-    this.db.prepare('INSERT INTO movements VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(movementId, target, targetId, targetName, quantity, reason, movementDate, source, sourceId);
-    return { id: movementId, target, targetId, targetName, quantity, reason, date: movementDate, source, sourceId };
+  recordMovement({ target, targetId, targetName, targetVariant, quantity, reason, date, source, sourceId = null }) {
+    const id = randomUUID();
+    this.db.prepare(`
+      INSERT INTO movements (id, target, targetId, targetName, targetVariant, quantity, reason, date, source, sourceId)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, target, targetId, targetName, targetVariant, quantity, reason, date, source, sourceId);
+    return { id, target, targetId, targetName, targetVariant, quantity, reason, date, source, sourceId };
   }
 
   issueSession(durationMs) {

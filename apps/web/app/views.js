@@ -147,7 +147,7 @@ function RecordTable({ data, section, rows, open, empty }) {
   );
   return (
     <Table headings={['Data', 'Item', 'Tipo', 'Quantidade', 'Motivo']} empty={!rows.length && empty}>
-      {rows.map((item) => <tr key={item.id}><td>{dateLabel(item.date)}</td><td><strong>{item.targetName}</strong></td><td>{item.target === 'product' ? 'Produto' : 'Filamento'}</td><td><span className={'pill ' + (item.quantity < 0 ? 'warning' : 'success')}>{item.quantity > 0 ? '+' : ''}{number(item.quantity)} {item.target === 'product' ? 'un.' : 'g'}</span></td><td>{item.reason}</td></tr>)}
+      {rows.map((item) => <tr key={item.id}><td>{dateLabel(item.date)}</td><td><strong>{item.targetName}</strong>{item.displayVariant && <span className="subtle"> · {item.displayVariant}{item.usesCurrentVariant && ' (cadastro atual)'}</span>}</td><td>{item.target === 'product' ? 'Produto' : 'Filamento'}</td><td><span className={'pill ' + (item.quantity < 0 ? 'warning' : 'success')}>{item.quantity > 0 ? '+' : ''}{number(item.quantity)} {item.target === 'product' ? 'un.' : 'g'}</span></td><td>{item.reason}</td></tr>)}
     </Table>
   );
 }
@@ -157,7 +157,7 @@ const labels = {
   expenses: ['Despesas registradas', 'Descrição ou categoria', 'Nenhuma despesa registrada.'],
   products: ['Catálogo de produtos', 'Produto ou SKU', 'Nenhum produto cadastrado.'],
   materials: ['Estoque de filamentos', 'Nome ou cor', 'Nenhum filamento cadastrado.'],
-  movements: ['Histórico de estoque', 'Item ou motivo', 'Nenhuma movimentação registrada.'],
+  movements: ['Histórico de estoque', 'Item, variante ou motivo', 'Nenhuma movimentação registrada.'],
   clients: ['Cadastro de clientes', 'Nome, telefone ou e-mail', 'Nenhum cliente cadastrado.'],
 };
 

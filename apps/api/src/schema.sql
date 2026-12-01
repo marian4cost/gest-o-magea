@@ -52,12 +52,14 @@ CREATE TABLE IF NOT EXISTS movements (
   target TEXT NOT NULL CHECK (target IN ('product', 'material')),
   targetId TEXT NOT NULL,
   targetName TEXT NOT NULL,
+  targetVariant TEXT,
   quantity INTEGER NOT NULL CHECK (quantity <> 0),
   reason TEXT NOT NULL,
   date TEXT NOT NULL,
   source TEXT NOT NULL CHECK (source IN ('initial', 'manual', 'sale', 'cancellation')),
   sourceId TEXT REFERENCES sales(id)
 ) STRICT;
+CREATE INDEX IF NOT EXISTS sale_movements ON movements (sourceId) WHERE source = 'sale';
 CREATE TABLE IF NOT EXISTS sessions (
   tokenHash TEXT PRIMARY KEY,
   expiresAt INTEGER NOT NULL

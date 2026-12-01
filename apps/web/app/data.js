@@ -83,7 +83,17 @@ export function directoryRows(section, data, { query = '', month = '', lowOnly =
     ? new Map(data.clients.map(({ id, name }) => [id, name]))
     : null;
 
-  return data[section].filter((item) => {
+  const movements = section === 'movements';
+  const variantsById = movements
+    ? new Map([...data.products.map(({ id, sku }) => [id, sku]), ...data.materials.map(({ id, color }) => [id, color])])
+    : null;
+  const entries = movements ? data.movements.map((item) => ({
+    ...item,
+    displayVariant: item.targetVariant ?? variantsById.get(item.targetId),
+    usesCurrentVariant: item.targetVariant == null,
+  })) : data[section];
+
+  return entries.filter((item) => {
     if (month && !item.date?.startsWith(month)) return false;
     if (lowOnly && (item.stock ?? item.stockGrams) > (item.minStock ?? item.minStockGrams)) return false;
     if (!needle || (phoneQuery && phoneMatches(item.phone, needle))) return true;
@@ -91,7 +101,7 @@ export function directoryRows(section, data, { query = '', month = '', lowOnly =
     const currentClient = clientsById?.get(item.clientId);
     const values = section === 'sales'
       ? [item.clientName || currentClient || 'Venda avulsa', currentClient, ...item.items.map((line) => line.productName)]
-      : [item.name, item.email, item.phone, item.sku, item.color, item.description, item.category, item.targetName, item.reason];
+      : [item.name, item.email, item.phone, item.sku, item.color, item.description, item.category, item.targetName, item.displayVariant, item.reason];
     return values.some((value) => value && comparison(value).includes(needle));
   }).sort((left, right) => left.date ? byDate(left, right) : left.name.localeCompare(right.name, 'pt-BR'));
 }
