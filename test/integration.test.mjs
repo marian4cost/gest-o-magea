@@ -88,18 +88,23 @@ test('Next.js e NestJS integram acesso, estoque, vendas e persistência de uma b
   const base = await startWeb(t, await nest.getUrl());
 
   let cookie;
-  async function request(path, status, { data, method = data ? 'POST' : 'GET', site, authenticated = true } = {}) {
+  async function request(path, status, {
+    data, rawBody, contentType = 'application/json', site, authenticated = true,
+    method = data || rawBody !== undefined ? 'POST' : 'GET',
+  } = {}) {
     const response = await fetch(base + '/api/' + path, {
       method,
       headers: {
-        ...(data && { 'Content-Type': 'application/json' }),
+        ...((data || rawBody !== undefined) && { 'Content-Type': contentType }),
         ...(site && { 'Sec-Fetch-Site': site }),
         ...(authenticated && cookie && { Cookie: cookie }),
       },
-      body: data ? JSON.stringify(data) : undefined,
+      body: rawBody ?? (data ? JSON.stringify(data) : undefined),
+      ...(rawBody instanceof ReadableStream && { duplex: 'half' }),
       signal: AbortSignal.timeout(3000),
     });
-    const body = await response.json();
+    assert.match(response.headers.get('content-type'), /^application\/json\b/iu);
+    const body = method === 'HEAD' ? await response.text() : await response.json();
     assert.equal(response.status, status, [method, path, JSON.stringify(body)].join(' '));
     assert.equal(response.headers.get('cache-control'), 'no-store', method + ' ' + path + ' precisa de Cache-Control: no-store');
     if (path === 'auth/login' && status === 200) {
@@ -125,6 +130,21 @@ test('Next.js e NestJS integram acesso, estoque, vendas e persistência de uma b
     assert.deepEqual(await request('workspace', 200), {
       products: [], materials: [], clients: [], sales: [], expenses: [], movements: [],
     });
+  });
+
+  await t.test('mantém o contrato HTTP para HEAD, JSON inválido e diferentes codificações', async () => {
+    assert.equal(await request('health', 200, { method: 'HEAD' }), '');
+    assert.equal(await request('workspace', 401, { method: 'HEAD', authenticated: false }), '');
+    assert.equal(await request('workspace', 200, { method: 'HEAD' }), '');
+    assert.match((await request('auth/login', 400, { rawBody: '{' })).message, /JSON/iu);
+    const body = JSON.stringify(credentials);
+    await request('auth/login', 200, {
+      rawBody: Buffer.from(body, 'utf16le'), contentType: 'application/json; charset=utf-16le',
+    });
+    const maximum = 100 * 1024;
+    await request('auth/login', 200, { rawBody: body.padEnd(maximum) });
+    assert.match((await request('auth/login', 413, { rawBody: body.padEnd(maximum + 1) })).message, /100 KiB/u);
+    await request('workspace', 200);
   });
 
   await t.test('preserva valores históricos, saldos e lançamentos no SQLite', async () => {
@@ -177,9 +197,20 @@ test('Next.js e NestJS integram acesso, estoque, vendas e persistência de uma b
     await request(cancel, 200, { method: 'POST' });
     await request(cancel, 200, { method: 'POST' });
 
+    const retryExpense = {
+      description: 'Despesa reenviada após recuperação', category: 'Operacional', amountCents: 250, date,
+    };
     await closeApi();
     try {
       await request('workspace', 502);
+      await request('expenses', 502, { data: retryExpense });
+      const stream = new ReadableStream({
+        start(controller) {
+          for (let index = 0; index < 3; index += 1) controller.enqueue(new Uint8Array(40 * 1024));
+          controller.close();
+        },
+      });
+      await request('expenses', 413, { rawBody: stream });
     } finally {
       nest = await apiModule.createApp();
       await nest.listen(apiPort, host);
@@ -189,7 +220,11 @@ test('Next.js e NestJS integram acesso, estoque, vendas e persistência de uma b
     assert.equal(reopened.products.find((item) => item.id === product.id).stock, 8);
     assert.equal(reopened.products.find((item) => item.id === product2.id).stock, 3);
     assert.equal(reopened.materials[0].stockGrams, 660);
-    assert.equal(reopened.expenses[0].amountCents, 800);
+    assert.deepEqual(reopened.expenses.map((expense) => expense.amountCents), [800]);
+    const created = await request('expenses', 201, { data: retryExpense });
+    const recovered = await request('workspace', 200);
+    assert.equal(recovered.expenses.filter((expense) => expense.id === created.id).length, 1);
+    assert.equal(recovered.expenses.length, 2);
     assert.equal(reopened.movements.filter((item) => item.source === 'cancellation' && item.sourceId === sale.id).length, 2);
   });
 

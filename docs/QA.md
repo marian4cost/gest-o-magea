@@ -27,6 +27,21 @@ Use uma instância de teste com clientes e credenciais fictícios. Configure o a
 - [ ] **Persistência e falhas.** Recarregue e depois reinicie o CRM no mesmo SQLite. Os registros devem permanecer. No teste de integração, verifique que o proxy devolve erro legível sem cache quando a API cai e volta a atender quando ela reinicia.
 - [ ] **Teclado e celular.** Em uma janela de 390 px, confira menu, formulário e leitura da tabela com rolagem horizontal dentro da tabela. Abra um diálogo pelo teclado, use Tab e Escape e confirme que os controles permanecem acessíveis.
 
+## Segunda bateria de regressão
+
+| Caso | Como reproduzir | Resultado esperado |
+| --- | --- | --- |
+| Avisos ao trocar de sessão | Salve um cliente, saia antes de fechar o aviso e entre novamente. | O painel abre sem a mensagem da sessão anterior. |
+| Sessão revogada em outra aba | Abra a edição do cliente na primeira aba, saia pela segunda e tente salvar pela primeira. | A primeira aba volta ao login. A edição não chega ao cadastro. |
+| Preço com milhar | Cole `1.234,56` no preço de um produto e registre a venda. | Valor de R$ 1.234,56 preservado no cadastro e na venda. |
+| Busca com DDI | Cadastre um número com DDD e busque pelo mesmo número com `+55`. | O cliente aparece. A busca também continua funcionando com o número salvo. |
+| Nome histórico da venda | Registre uma venda vinculada e renomeie o cliente. Busque a venda pelo nome atual e pelo anterior. | Ambas as buscas encontram a venda, que mantém o nome registrado na data da operação. |
+| Texto inválido | Envie um cadastro pela API com o caractere NUL no nome ou SKU. | Resposta 400. Nenhum registro truncado aparece no estoque ou histórico. |
+| Estorno interrompido | Execute o teste de domínio que simula falha na segunda devolução. Repita o estorno após retirar a falha simulada. | A primeira tentativa reverte todas as alterações. A segunda devolve cada item uma vez. |
+| Limites de saldo e total | Execute os casos de domínio com estoque e valores perto do limite de inteiros seguros do JavaScript. | Uma operação fora do limite falha antes de modificar qualquer saldo ou valor histórico. |
+| Contrato do proxy | Execute os testes de integração com HEAD, JSON inválido, JSON UTF-16 e corpos no limite de 100 KiB e acima dele. | HEAD respeita a autenticação e volta sem corpo. JSON válido mantém a codificação. Um corpo acima do limite recebe 413. |
+| Reenvio após falha | Execute a integração que envia uma despesa com a API indisponível e repete o envio após a recuperação. | O primeiro envio recebe erro de disponibilidade. Após a recuperação, existe um único lançamento. |
+
 ## Registrar um defeito
 
 Informe o commit, navegador, tamanho da janela, dados fictícios usados, passos para reproduzir e a diferença entre o resultado esperado e o observado. Se houver correção, repita o cenário e execute `npm run test:qa` antes de liberar.
